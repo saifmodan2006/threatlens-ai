@@ -1,4 +1,4 @@
-<img src="apps/web/public/mark.svg" width="64" alt="ThreatLens AI logo">
+<img src="docs/images/threatlens-logo.png" width="64" height="64" alt="ThreatLens AI logo">
 
 # ThreatLens AI
 
