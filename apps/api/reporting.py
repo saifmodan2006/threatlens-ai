@@ -1,11 +1,12 @@
 import csv
 import io
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import analytics, db, security
 
@@ -39,13 +40,59 @@ class Report(BaseModel):
     incident: str | None = Field(None, max_length=64)
 
 
+class Schedule(BaseModel):
+    kind: Literal["security", "quality", "assets", "models"] = "security"
+    format: Literal["csv", "json", "xlsx", "pdf"] = "pdf"
+    interval_hours: Literal[24, 168] = 24
+
+
 class Question(BaseModel):
     intent: Literal["summary", "critical", "assets", "rules", "incident", "quality"] = "summary"
     incident: str | None = Field(None, max_length=64)
     hours: int = Field(24, ge=0, le=8760)
 
 
-def attach_routes(router, Actor, owned, rows, incident_detail):
+def create_report(conn, org, data, author, incident_detail=None):
+    if data.kind == "incident":
+        if not data.incident:
+            raise HTTPException(422, "Choose an incident")
+        content = incident_detail(conn, org, data.incident)
+        records = content["timeline"]
+    elif data.kind == "quality":
+        content = analytics.quality(conn, org)
+        records = [content]
+    elif data.kind == "assets":
+        records = db.records(conn, select(db.assets).where(db.assets.c.org == org).limit(200))
+        content = {"assets": records}
+    elif data.kind == "models":
+        from .ml import load
+        model = load()
+        content = model["metadata"] if model else {"status": "No trained model available"}
+        records = [content.get("metrics", content)]
+    else:
+        content = analytics.overview(conn, org, data.hours)
+        records = content["timeline"]
+    document = {"title": f"ThreatLens AI · {data.kind.title()} Report", "generated": db.now(),
+                "hours": data.hours, "content": content, "records": records,
+                "methodology": "Computed from tenant-scoped stored telemetry. UTC event timestamps define analytics windows.",
+                "limitations": "Findings require verification. Synthetic and replayed telemetry may be included."}
+    key = db.insert(conn, db.reports, org=org, kind=data.kind, format=data.format, created=document["generated"], data=document)
+    db.log(conn, org, author, "report.created", key)
+    db.insert(conn, db.notifications, org=org, title=f'{data.kind.title()} report generated', target=key,
+              created=db.now(), severity="informational")
+    return {"id": key, "format": data.format, "created": document["generated"]}
+
+
+def next_report_time(instant, interval):
+    return (instant + timedelta(hours=interval)).isoformat(timespec="microseconds")
+
+
+def report_summary(document):
+    content = document["content"]
+    return content.get("metrics", {key: value for key, value in content.items() if not isinstance(value, (list, dict))})
+
+
+def attach_routes(router, Actor, owned, incident_detail):
     @router.post("/ai/chat")
     @router.post("/ai/incident-summary")
     def chat(data: Question, actor: Actor):
@@ -110,39 +157,45 @@ def attach_routes(router, Actor, owned, rows, incident_detail):
         with db.engine.connect() as conn:
             return db.records(conn, select(r.id, r.kind, r.format, r.created).where(r.org == actor["org"]).order_by(r.created.desc()).limit(100))
 
+    @router.get("/report-schedules")
+    def list_schedules(actor: Actor):
+        security.admin(actor)
+        s = db.schedules.c
+        with db.engine.connect() as conn:
+            return db.records(conn, select(db.schedules).where(s.org == actor["org"]).order_by(s.run_at))
+
+    @router.post("/report-schedules", status_code=201)
+    def schedule_report(data: Schedule, actor: Actor):
+        security.admin(actor)
+        security.rate(("report-schedule", actor["user"]), 10)
+        org = actor["org"]
+        s = db.schedules.c
+        with db.engine.begin() as conn:
+            conn.execute(select(db.organizations.c.id).where(db.organizations.c.id == org).with_for_update())
+            if conn.scalar(select(func.count()).select_from(db.schedules).where(s.org == org)) >= 10:
+                raise HTTPException(409, "Each workspace can keep at most 10 schedules")
+            key = db.insert(conn, db.schedules, org=org, **data.model_dump(), created=db.now(),
+                            run_at=next_report_time(datetime.now(timezone.utc), data.interval_hours))
+            db.log(conn, org, actor["email"], "report.schedule_created", key)
+        return {"id": key}
+
+    @router.delete("/report-schedules/{key}", status_code=204)
+    def cancel_schedule(key: str, actor: Actor):
+        security.admin(actor)
+        s = db.schedules.c
+        with db.engine.begin() as conn:
+            removed = conn.execute(db.schedules.delete().where(s.org == actor["org"], s.id == key))
+            if not removed.rowcount:
+                raise HTTPException(404, "Record not found")
+            db.log(conn, actor["org"], actor["email"], "report.schedule_removed", key)
+        return Response(status_code=204)
+
     @router.post("/reports", status_code=201)
     def make(data: Report, actor: Actor):
         security.rate(("report", actor["user"]), 20)
         org = actor["org"]
         with db.engine.begin() as conn:
-            if data.kind == "incident":
-                if not data.incident:
-                    raise HTTPException(422, "Choose an incident")
-                content = incident_detail(conn, org, data.incident)
-                records = content["timeline"]
-            elif data.kind == "quality":
-                content = analytics.quality(conn, org)
-                records = [content]
-            elif data.kind == "assets":
-                records = rows(conn, db.assets, org, limit=200)
-                content = {"assets": records}
-            elif data.kind == "models":
-                from .ml import load
-                model = load()
-                content = model["metadata"] if model else {"status": "No trained model available"}
-                records = [content.get("metrics", content)]
-            else:
-                content = analytics.overview(conn, org, data.hours)
-                records = content["timeline"]
-            document = {"title": f"ThreatLens AI · {data.kind.title()} Report", "generated": db.now(),
-                        "hours": data.hours, "content": content, "records": records,
-                        "methodology": "Computed from tenant-scoped stored telemetry. UTC event timestamps define analytics windows.",
-                        "limitations": "Findings require verification. Synthetic and replayed telemetry may be included."}
-            key = db.insert(conn, db.reports, org=org, kind=data.kind, format=data.format, created=document["generated"], data=document)
-            db.log(conn, org, actor["email"], "report.created", key)
-            db.insert(conn, db.notifications, org=org, title=f'{data.kind.title()} report generated', target=key,
-                      created=db.now(), severity="informational")
-            return {"id": key, "format": data.format, "created": document["generated"]}
+            return create_report(conn, org, data, actor["email"], incident_detail)
 
     @router.get("/reports/{key}/download")
     def download(key: str, actor: Actor):
@@ -163,6 +216,8 @@ def attach_routes(router, Actor, owned, rows, incident_detail):
             meta.title = "Report"
             for field in ("title", "generated", "hours", "methodology", "limitations"):
                 meta.append([field, safe_cell(document[field])])
+            for field, value in report_summary(document).items():
+                meta.append([field, safe_cell(value)])
             sheet = workbook.create_sheet("Records")
             records = document["records"]
             if records:
@@ -180,9 +235,7 @@ def attach_routes(router, Actor, owned, rows, incident_detail):
                 Paragraph(escape(document["generated"]), styles["Normal"]),
                 Paragraph(escape(document["methodology"]), styles["Normal"]),
                 Paragraph(escape(document["limitations"]), styles["Normal"]), Spacer(1, 14)]
-        content = document["content"]
-        summary = content.get("metrics", {k: v for k, v in content.items() if not isinstance(v, (list, dict))})
-        for k, v in summary.items():
+        for k, v in report_summary(document).items():
             flow.append(Paragraph(escape(f"{k.replace('_', ' ').title()} · {str(v)}"), styles["Normal"]))
         if document["records"]:
             flow.append(Paragraph("Evidence and observations", styles["Heading2"]))

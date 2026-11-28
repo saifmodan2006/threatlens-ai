@@ -7,6 +7,7 @@ import joblib
 import numpy as np
 
 from .telemetry import synthetic
+from .model_drift import reference
 
 FEATURES = ("bytes", "packets", "duration")
 ARTIFACT = Path(os.getenv("MODEL_ARTIFACT") or "artifacts/network.joblib")
@@ -76,11 +77,12 @@ def train(records=None, dataset="ThreatLens synthetic flows v1", label="research
                "false_positive_rate": float(fp/(fp+tn)), "confusion": matrix.tolist(),
                "class_metrics": classification_report(labels, classes, output_dict=True, zero_division=0),
                "anomaly_pr_auc": float(average_precision_score(labels, -isolation.decision_function(test)))}
-    artifact["metadata"] = {"version": "network-v1", "dataset": dataset, "created": datetime.now(timezone.utc).isoformat(),
+    artifact["metadata"] = {"version": "network-v2", "dataset": dataset, "created": datetime.now(timezone.utc).isoformat(),
                             "selected": selected["name"], "features": FEATURES, "comparison": comparison,
                             "metrics": metrics, "test_rows": len(test), "training_rows": train_end, "seed": 43,
                             "pr_curve": [[float(recall[i]), float(precision[i])] for i in indices],
                             "importance": [{"name": key, "value": float(value)} for key, value in zip(FEATURES, importance.importances_mean)],
+                            "drift_reference": reference(dict(zip(FEATURES, x[:train_end].T))),
                             "limitations": "Experimental data. Scores are uncalibrated and require human review before operational use."}
     ARTIFACT.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(artifact, ARTIFACT)

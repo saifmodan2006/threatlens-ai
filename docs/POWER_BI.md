@@ -18,6 +18,8 @@ Provision passwords separately. Connect through the private network or approved 
 
 Use [DimDate](../powerbi/dim_date.dax) as the date dimension and link each fact's UTC date. Join source ID to events and ingestion, asset name to events and incidents, and rule ID to alerts. Add the [DAX measures](../powerbi/measures.dax) once the relationships are active.
 
+Display pending records beside ingestion validity so an unfinished batch is visible. The reviewed alert false-positive share divides operator-marked false positives by reviewed closed alerts. The research model's test false-positive rate uses actual negative observations. Power BI Desktop is required to author and verify a PBIX file.
+
 | Page | Suggested content |
 |---|---|
 | Executive security overview | Event and alert cards, hourly trend, active investigations |

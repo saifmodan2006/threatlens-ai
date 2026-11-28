@@ -1,4 +1,4 @@
-import {Activity, BellRing, BookOpenCheck, ChartNoAxesCombined, Database, FileSearch, FileText, Fingerprint, Globe2, LayoutGrid, ListChecks, Monitor, Radio, Settings, ShieldAlert, Sparkles, Target, Workflow} from "lucide-react";
+import {Activity, BellRing, ChartNoAxesCombined, Database, FileSearch, FileText, Fingerprint, Globe2, LayoutGrid, ListChecks, Monitor, Radio, Settings, ShieldAlert, Sparkles, Target, Workflow} from "lucide-react";
 export const navigation = [
   {name: "Workspace", items: [
     {id: "", label: "Overview", icon: LayoutGrid, description: "Monitor security activity across your workspace."},

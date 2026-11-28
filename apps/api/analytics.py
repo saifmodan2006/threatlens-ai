@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from statistics import mean
 
 import numpy as np
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 
 from . import db
 
@@ -62,9 +62,13 @@ def quality(conn, org, source=None):
     e = db.events.c
     event_filters = [e.org == org] + ([e.source == source] if source else [])
     missing = ("src_ip", "dst_ip", "bytes", "packets", "duration")
-    sums["missing"] = dict(conn.execute(select(*(func.count().filter(e[key].is_(None)).label(key) for key in missing))
-                                      .where(*event_filters)).mappings().one())
-    sums["completeness"] = round(100 * (1 - sum(sums["missing"].values()) / (len(missing) * sums["accepted"])), 1) if sums["accepted"] else None
+    observed = dict(conn.execute(select(func.count().label("retained"),
+                            *(func.count().filter(e[key].is_(None)).label(key) for key in missing))
+                            .where(*event_filters)).mappings().one())
+    sums["retained"] = observed.pop("retained")
+    sums["missing"] = observed
+    cells = len(missing) * sums["retained"]
+    sums["completeness"] = round(100 * (1 - sum(observed.values()) / cells), 1) if cells else None
     return sums
 
 

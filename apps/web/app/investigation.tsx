@@ -1,13 +1,16 @@
 "use client";
 import {useEffect, useState} from "react";
-import {ArrowUpRight, ChevronLeft, ChevronRight, Clipboard, Download, Filter, Maximize2, Pause, Play, Radio, Save, Search, Sparkles} from "lucide-react";
+import {ArrowUpRight, ChevronLeft, ChevronRight, Clipboard, Download, Filter, Maximize2, Pause, Play, Save, Search, Sparkles} from "lucide-react";
 import {useQueryClient} from "@tanstack/react-query";
 import {date, format, post, useData, type Row, type User} from "./client";
-import {Badge, DataTable, Empty, ErrorText, JsonView, Loading, Modal, Panel, type Column} from "./components";
+import {Badge, DataTable, ErrorText, JsonView, Loading, Modal, Panel, type Column} from "./components";
 
 const categories = ["network_flow","auth_failure","auth_success","dns","outbound","suricata_alert"];
 const severity = ["informational","low","medium","high","critical"];
-const emptyFilters = {search:"",severity:"",category:"",mode:"",hours:"0",source:"",protocol:"",sort:"latest"};
+const advanced = {
+  asset:"", src_ip:"", dst_ip:"", dst_port:"", start:"", end:"", min_risk:"", max_risk:"", min_bytes:"",
+};
+const emptyFilters = {search:"",severity:"",category:"",mode:"",hours:"0",source:"",protocol:"",sort:"latest",...advanced};
 const eventColumns: Column[] = [
   {key:"timestamp",label:"Time (UTC)",kind:"date"},{key:"asset",label:"Asset"},{key:"src_ip",label:"Source IP",kind:"mono"},
   {key:"dst_ip",label:"Destination IP",kind:"mono"},{key:"category",label:"Event type"},{key:"severity",label:"Severity",kind:"badge"},
@@ -29,6 +32,7 @@ export function Explorer({live, connected}: {live:boolean;connected:boolean}) {
   const [id, setId] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [showColumns, setShowColumns] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [shown, setShown] = useState(eventColumns.slice(0,8).map(c=>c.key));
   const [save, setSave] = useState(false);
   const [error,setError] = useState<unknown>(null);
@@ -38,6 +42,7 @@ export function Explorer({live, connected}: {live:boolean;connected:boolean}) {
   const sources = useData<Row[]>("/sources");
   const url = new URLSearchParams(Object.entries(filters).filter(([,v])=>v));
   const exportUrl = "/api/v1/events/export?" + url.toString();
+  const exportJsonUrl = "/api/v1/events/export.json?" + url.toString();
   url.set("offset",String(page*25));
   const path = "/events?"+url.toString();
   const query = useData<{total:number; items:Row[]}>(path,live && !paused ? 6000 : false);
@@ -57,9 +62,10 @@ export function Explorer({live, connected}: {live:boolean;connected:boolean}) {
     <select aria-label="Event time range" value={filters.hours} onChange={e=>filter("hours",e.target.value)}><option value="0">All time</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option></select>
     <select aria-label="Protocol" value={filters.protocol} onChange={e=>filter("protocol",e.target.value)}><option value="">All protocols</option>{selectOptions(["tcp","udp","icmp","unknown"])}</select>
     <select aria-label="Sort events" value={filters.sort} onChange={e=>filter("sort",e.target.value)}><option value="latest">Newest first</option><option value="oldest">Oldest first</option><option value="risk">Highest risk</option></select>
+    <button className="button" onClick={()=>setShowAdvanced(true)}><Filter size={14}/> Advanced filters{Object.keys(advanced).some(key=>filters[key as keyof typeof advanced]) ? " (active)" : ""}</button>
     <button className="button" onClick={()=>setShowColumns(true)}><Filter size={14}/> Columns</button>
     <a className="button" href={exportUrl}><Download size={14}/> CSV</a>
-    <a className="button" href={"/api/v1/events/export.json?"+url.toString()}><Download size={14}/> JSON</a>
+    <a className="button" href={exportJsonUrl}><Download size={14}/> JSON</a>
     {!live && <><button className="button" onClick={()=>setSave(true)}><Save size={14}/> Save search</button>{Boolean(saved.data?.length) && <select aria-label="Load a saved search" value="" onChange={e=>{
       const item=saved.data?.find(row=>row.id===e.target.value);if(!item)return;setFilters(Object.fromEntries(Object.entries(emptyFilters).map(([k,v])=>[k,item.filters[k as keyof typeof emptyFilters] == null ? v : String(item.filters[k as keyof typeof emptyFilters])])) as typeof emptyFilters);setSearch(item.filters.search??"");setPage(0);
     }}><option value="">Saved searches</option>{saved.data?.map(s=><option key={s.id} value={s.id}>{format(s.name)}</option>)}</select>}</>}
@@ -71,6 +77,25 @@ export function Explorer({live, connected}: {live:boolean;connected:boolean}) {
       <button className="button icon-btn" aria-label={paused?"Resume stream":"Pause stream"} onClick={()=>{setPaused(!paused);if(paused)void query.refetch();}}>{paused?<Play size={16}/>:<Pause size={16}/>}</button><button className="button icon-btn" aria-label="Expand event monitor" onClick={()=>setWhole(true)}><Maximize2 size={16}/></button></div>}>{toolbar}{body}</Panel>
     {whole&&<Modal title="Event stream" close={()=>setWhole(false)} drawer>{body}</Modal>}
     {id&&<Detail kind="events" id={id} close={()=>setId(null)}/>}
+    {showAdvanced&&<Modal title="Advanced event filters" close={()=>setShowAdvanced(false)}><form className="form" onSubmit={event=>{
+      event.preventDefault();
+      const values=Object.fromEntries(new FormData(event.currentTarget)) as typeof advanced;
+      const midnight=(value:string)=>value ? value+"T00:00:00Z" : "";
+      setFilters(prev=>({...prev,...values,start:midnight(values.start),end:midnight(values.end)}));
+      setPage(0);
+      setShowAdvanced(false);
+    }}>
+      <label>Exact asset name<input name="asset" defaultValue={filters.asset} maxLength={120}/></label>
+      <label>Source IP<input name="src_ip" defaultValue={filters.src_ip} maxLength={45}/></label>
+      <label>Destination IP<input name="dst_ip" defaultValue={filters.dst_ip} maxLength={45}/></label>
+      <label>Destination port<input type="number" name="dst_port" min={0} max={65535} defaultValue={filters.dst_port}/></label>
+      <label>From date (UTC)<input type="date" name="start" defaultValue={filters.start.slice(0,10)}/></label>
+      <label>Before date (UTC)<input type="date" name="end" defaultValue={filters.end.slice(0,10)}/></label>
+      <label>Minimum risk<input type="number" name="min_risk" min={0} max={100} defaultValue={filters.min_risk}/></label>
+      <label>Maximum risk<input type="number" name="max_risk" min={0} max={100} defaultValue={filters.max_risk}/></label>
+      <label>Minimum bytes<input type="number" name="min_bytes" min={0} max={2147483647} defaultValue={filters.min_bytes}/></label>
+      <div className="actions"><button className="button primary">Apply filters</button><button className="button" type="button" onClick={()=>{setFilters(prev=>({...prev,...advanced}));setPage(0);setShowAdvanced(false);}}>Clear advanced filters</button></div>
+    </form></Modal>}
     {showColumns&&<Modal title="Visible event columns" close={()=>setShowColumns(false)}><div className="check-list">{eventColumns.map(c=><label key={c.key}><input type="checkbox" checked={shown.includes(c.key)} onChange={()=>setShown(shown.includes(c.key)?shown.filter(k=>k!==c.key):[...shown,c.key])}/>{c.label}</label>)}</div></Modal>}
     {save&&<Modal title="Save search" close={()=>setSave(false)}><form className="form" onSubmit={e=>{
       e.preventDefault();const name=new FormData(e.currentTarget).get("name");const query={...Object.fromEntries(Object.entries(filters).filter(([,v])=>v)),hours:Number(filters.hours)};

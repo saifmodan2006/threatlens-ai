@@ -66,9 +66,32 @@ export function Laboratory() {
     <div className="overview-visuals foot"><Panel title="Precision–recall curve"><Chart option={curve} label="Precision recall curve"/></Panel><Panel title="Feature importance" subtitle="Held-out average precision change during permutation"><Chart option={bars(m.importance,"#ae94f5")} label="Permutation feature importance"/></Panel></div>
     <Panel title="Validation comparison"><DataTable rows={m.comparison.map(item=>({...item,id:item.name}))} columns={[{key:"name",label:"Model"},{key:"validation_pr_auc",label:"PR-AUC"},{key:"validation_f1",label:"F1"},{key:"batch_ms_per_row",label:"Inference ms / record"}]}/></Panel>
     <Panel title="Held-out class performance"><JsonView data={{confusion_matrix:m.metrics.confusion,classes:m.metrics.class_metrics}}/></Panel>
+    <DriftMonitor/>
     <Panel title="Recent prediction samples" subtitle="Experimental scores are uncalibrated and carry no confirmation of compromise."><DataTable rows={(p.data??[]).map(row=>({...row,...(row.result as RecordData)}))} columns={[{key:"event",label:"Event ID",kind:"mono"},{key:"score",label:"Classifier score"},{key:"anomaly_margin",label:"Isolation margin"},{key:"latency_ms",label:"Inference ms"}]} onSelect={setSelected}/></Panel>
     {selected&&<Modal title="Prediction explanation" close={()=>setSelected(null)} drawer><JsonView data={selected.result}/></Modal>}
   </>:<Panel title="Model registry"><Empty text="No trusted model artifact is loaded. Train a model using the project setup instructions."/></Panel>}</>;
+}
+
+type DriftSnapshot={status:"reference_unavailable"|"insufficient_sample"|"measured";rows:number;minimum_rows:number;
+  diagnostics:{feature:string;population_stability_index:number;review:boolean}[]};
+function DriftMonitor() {
+  const [mode,setMode]=useState("live");
+  const q=useData<DriftSnapshot>("/models/drift?hours=168&mode="+mode,60000);
+  return <Panel title="Model input drift" subtitle="Population stability estimates for the latest compatible flows in the last seven days."
+    action={<label className="field-inline">Telemetry mode<select value={mode} onChange={event=>setMode(event.target.value)}>
+      <option value="live">Live</option><option value="replay">Replay</option><option value="synthetic">Synthetic</option>
+    </select></label>}>
+    <ErrorText error={q.error}/>
+    {q.isPending&&<Loading/>}
+    {q.data?.status==="reference_unavailable"&&<Empty text="Train the current model recipe to add a reference distribution."/>}
+    {q.data?.status==="insufficient_sample"&&<Empty text={`Found ${q.data.rows} eligible flows. At least ${q.data.minimum_rows} are required.`}/>}
+    {q.data?.status==="measured"&&<>
+      <p className="padded muted">{q.data.rows.toLocaleString()} flows sampled. A PSI of 0.25 or higher warrants review.</p>
+      <DataTable rows={q.data.diagnostics.map(row=>({...row,id:row.feature}))} columns={[
+        {key:"feature",label:"Feature"},{key:"population_stability_index",label:"PSI"},{key:"review",label:"Review"},
+      ]}/>
+    </>}
+  </Panel>;
 }
 
 type Geo = {countries:{name:string;code:string;value:number}[];excluded:Record<string,number>;configured:boolean};

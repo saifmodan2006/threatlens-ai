@@ -81,6 +81,21 @@ Run against an isolated benchmark workspace with exactly 1,000,000 starting even
 Get-Content scripts/benchmark_dashboard_mixed.py -Raw | docker compose -p threatlens-benchmark exec -T api python - --org WORKSPACE_ID --readers 32 --sync-waves --duration 60 --rate 100
 ```
 
+## Portfolio upgrade verification
+
+The retained synthetic benchmark database was copied and the previous mixed-load batch removed from the copy. The restored workspace had exactly 1,000,000 events. The 20-request all-time dashboard response digest matched the prior optimized payload, excluding its refresh timestamp. The 60-second mixed test used 32 synchronized readers and the existing inference and detection path.
+
+| Metric | Prior optimized run | Portfolio rerun |
+|---|---:|---:|
+| All-time single-client p95, 20 requests | 1.5173 s | 0.1066 s |
+| Mixed-load dashboard p95 | 0.8429 s | 0.9161 s |
+| Mixed-load dashboard max | 1.3892 s | 1.2975 s |
+| Successful mixed-load requests | 2,688 / 2,688 | 2,176 / 2,176 |
+| Events committed during mixed load | 6,000 | 6,000 |
+| Mixed-load ingestion p95 | 1.2583 s | 1.6304 s |
+
+The first upgrade pass returned dashboard p95 of 1.6773 seconds and ingestion p95 of 2.7291 seconds. A tenant-scoped covering index for recent processing latency replaced the initial index and the benchmark was rerun without concurrent build activity. The final rerun met both two-second p95 targets. Mixed-load throughput and p95 did not match the earlier run exactly. Cache state and host contention limit direct latency attribution. [First pass](benchmarks/portfolio-dashboard-mixed32-first-pass.json) · [Single-client output](benchmarks/portfolio-dashboard-million.json) · [Final mixed output](benchmarks/portfolio-dashboard-mixed32.json)
+
 ## Ingestion measurement
 
 - The driver submits deterministic synthetic events over HTTP to FastAPI. Input records pass through validation, the PostgreSQL outbox, Redis Streams and the regular worker.

@@ -6,23 +6,43 @@ import logging
 import os
 import re
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from ipaddress import IPv4Address, IPv6Address
 from typing import Annotated, Literal
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from redis.exceptions import RedisError
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from . import analytics, db, pipeline, security
-from .telemetry import CATEGORIES, SEVERITIES, Mode, synthetic
+from .telemetry import Mode, synthetic
 
 logger = logging.getLogger("threatlens")
 DEMO = os.getenv("DEMO_MODE", "true").lower() == "true"
 MAX_BATCH = 1000
+DEMO_POSTS = {"/api/v1/auth/demo", "/api/v1/auth/logout", "/api/v1/reports",
+              "/api/v1/ai/chat", "/api/v1/ai/incident-summary", "/api/v1/saved-searches"}
+DEMO_PATCHES = re.compile(r"/api/v1/(?:alerts|incidents|notifications)/[0-9a-f]{32}")
+
+
+def validate_deployment():
+    https = os.getenv("APP_ORIGINS") and all(url.startswith("https://") for url in security.ORIGINS)
+    if security.PUBLIC_DEMO:
+        if (not security.PRODUCTION or not DEMO or not https or os.getenv("DEMO_ADMIN_EMAIL")
+                or os.getenv("DEMO_ADMIN_PASSWORD") or os.getenv("ALLOW_REGISTRATION", "").lower() == "true"
+                or os.getenv("AI_ALLOW_DATA_EGRESS", "").lower() == "true"):
+            raise RuntimeError("Public demo requires production HTTPS, isolated demo accounts and disabled registration and AI egress")
+    elif security.PRODUCTION and (DEMO or not https):
+        raise RuntimeError("Production requires DEMO_MODE=false and explicit HTTPS APP_ORIGINS")
+
+
+def registration_enabled():
+    default = "false" if security.PRODUCTION else "true"
+    return not security.PUBLIC_DEMO and (os.getenv("ALLOW_REGISTRATION") or default).lower() == "true"
 
 
 def create_account(conn, email, password, organization):
@@ -35,8 +55,7 @@ def create_account(conn, email, password, organization):
 
 @asynccontextmanager
 async def lifespan(_):
-    if security.PRODUCTION and (DEMO or not os.getenv("APP_ORIGINS") or any(not url.startswith("https://") for url in security.ORIGINS)):
-        raise RuntimeError("Production requires DEMO_MODE=false and explicit HTTPS APP_ORIGINS")
+    validate_deployment()
     email, password = os.getenv("DEMO_ADMIN_EMAIL"), os.getenv("DEMO_ADMIN_PASSWORD")
     if DEMO and email and password:
         with db.engine.begin() as conn:
@@ -68,12 +87,18 @@ Actor = Annotated[dict, Depends(security.current)]
 @app.middleware("http")
 async def protections(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
+        if security.PUBLIC_DEMO:
+            path = request.url.path
+            allowed = (request.method == "POST" and path in DEMO_POSTS) or (
+                request.method == "PATCH" and (path == "/api/v1/preferences" or DEMO_PATCHES.fullmatch(path)))
+            if not allowed:
+                return JSONResponse({"detail": "This action is unavailable in the public demo"}, status_code=403)
         origin = request.headers.get("origin")
         if origin and not security.allowed_origin(origin):
             return JSONResponse({"detail": "Origin rejected"}, status_code=403)
         if request.headers.get("sec-fetch-site") == "cross-site":
             return JSONResponse({"detail": "Cross-site request rejected"}, status_code=403)
-        maximum = 6 * 1024 * 1024
+        maximum = (256 if security.PUBLIC_DEMO else 6 * 1024) * 1024
         length = request.headers.get("content-length")
         if length and (not length.isdecimal() or int(length) > maximum):
             return JSONResponse({"detail": "Request too large"}, status_code=413)
@@ -158,7 +183,7 @@ class Register(Login):
 @app.post(app_v1 + "/auth/register", status_code=201)
 def register(data: Register, request: Request, response: Response):
     security.rate(("register", request.client.host), 8)
-    if os.getenv("ALLOW_REGISTRATION", "true" if not security.PRODUCTION else "false").lower() != "true":
+    if not registration_enabled():
         raise HTTPException(403, "Self-registration is disabled")
     with db.engine.begin() as conn:
         org, user = create_account(conn, data.email.lower(), data.password, data.organization)
@@ -185,12 +210,14 @@ def login(data: Login, request: Request, response: Response):
 
 @app.get(app_v1 + "/auth/me")
 def me(actor: Actor):
-    return {**actor, "demo_enabled": DEMO}
+    return {**actor, "demo_enabled": DEMO, "public_demo": security.PUBLIC_DEMO}
 
 
 @app.get(app_v1 + "/auth/options")
 def options():
-    return {"demo_enabled": DEMO, "registration_enabled": os.getenv("ALLOW_REGISTRATION", "false" if security.PRODUCTION else "true").lower() == "true"}
+    from .password_reset import reset_origin
+    return {"demo_enabled": DEMO, "registration_enabled": registration_enabled(), "public_demo": security.PUBLIC_DEMO,
+            "password_reset_enabled": reset_origin() is not None}
 
 
 @app.post(app_v1 + "/auth/demo", status_code=201)
@@ -201,6 +228,14 @@ def demo(request: Request, response: Response):
     security.rate(("demo", request.client.host), 8)
     email = f"demo-{db.uid()[:12]}@example.test"
     with db.engine.begin() as conn:
+        if security.PUBLIC_DEMO:
+            if conn.dialect.name == "postgresql":
+                conn.execute(text("SELECT pg_advisory_xact_lock(610818)"))
+            since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="microseconds")
+            recent, total = conn.execute(select(func.count().filter(db.audit.c.created >= since), func.count())
+                                         .where(db.audit.c.action == "demo.created")).one()
+            if recent >= 60 or total >= 2000:
+                raise HTTPException(429, "The public demo has reached its workspace capacity")
         org, user = create_account(conn, email, secrets.token_urlsafe(32), "Demo workspace")
         security.session(conn, response, user, org)
         from .telemetry import ASSETS
@@ -284,18 +319,50 @@ class EventFilters(BaseModel):
     category: str | None = Field(default=None, max_length=40)
     source: str | None = Field(default=None, max_length=64)
     protocol: str | None = Field(default=None, max_length=24)
+    asset: str | None = Field(default=None, max_length=120)
+    src_ip: IPv4Address | IPv6Address | None = None
+    dst_ip: IPv4Address | IPv6Address | None = None
+    dst_port: int | None = Field(default=None, ge=0, le=65535)
+    start: AwareDatetime | None = None
+    end: AwareDatetime | None = None
+    min_risk: int | None = Field(default=None, ge=0, le=100)
+    max_risk: int | None = Field(default=None, ge=0, le=100)
+    min_bytes: int | None = Field(default=None, ge=0, le=2_147_483_647)
     search: str | None = Field(default=None, max_length=120)
     sort: Literal["latest", "oldest", "risk"] = "latest"
     offset: int = Field(default=0, ge=0, le=1000000)
     limit: int = Field(default=25, ge=1, le=200)
 
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.start and self.end and self.start >= self.end:
+            raise ValueError("Start must be earlier than end")
+        if self.min_risk is not None and self.max_risk is not None and self.min_risk > self.max_risk:
+            raise ValueError("Minimum risk cannot exceed maximum risk")
+        return self
+
 
 def event_query(actor, f):
     e = db.events.c
     filters = analytics.event_scope(actor["org"], f.hours, f.source, f.severity)
-    for name in ("category", "protocol", "mode"):
-        if getattr(f, name):
-            filters.append(e[name] == getattr(f, name))
+    for name in ("category", "protocol", "mode", "asset", "dst_port"):
+        value = getattr(f, name)
+        if value is not None and value != "":
+            filters.append(e[name] == value)
+    for name in ("src_ip", "dst_ip"):
+        value = getattr(f, name)
+        if value is not None:
+            filters.append(e[name] == str(value))
+    if f.start is not None:
+        filters.append(e.timestamp >= f.start.astimezone(timezone.utc).isoformat(timespec="microseconds"))
+    if f.end is not None:
+        filters.append(e.timestamp < f.end.astimezone(timezone.utc).isoformat(timespec="microseconds"))
+    if f.min_risk is not None:
+        filters.append(e.risk >= f.min_risk)
+    if f.max_risk is not None:
+        filters.append(e.risk <= f.max_risk)
+    if f.min_bytes is not None:
+        filters.append(e.bytes >= f.min_bytes)
     if f.search:
         filters.append(or_(*(e[key].icontains(f.search, autoescape=True) for key in ("asset", "id", "src_ip", "dst_ip", "account", "category"))))
     order = {"latest": e.timestamp.desc(), "oldest": e.timestamp.asc(), "risk": e.risk.desc()}[f.sort]
@@ -414,5 +481,8 @@ async def stream(websocket: WebSocket, channel: str):
 
 
 from .operations import router
+from .password_reset import router as reset_router
+
 app.include_router(router, prefix=app_v1)
+app.include_router(reset_router, prefix=app_v1)
 

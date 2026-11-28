@@ -117,3 +117,34 @@ test("account routes and protected workspace links preserve the intended destina
   await page.getByRole("button",{name:"Sign out"}).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test("analysts can filter events and manage workspace notifications and report schedules",async ({page})=>{
+  await page.goto("/sign-in");
+  await page.getByRole("button",{name:"Launch demo workspace"}).click();
+  await expect(page.getByRole("heading",{name:"Security overview"})).toBeVisible();
+  await expect(page.locator(".stat").filter({hasText:"Security events"}).first().locator("strong")).toHaveText("720",{timeout:45000});
+  const nav = page.getByRole("navigation",{name:"Workspace navigation"});
+  await nav.getByRole("link",{name:"Event Explorer",exact:true}).click();
+  await page.getByRole("button",{name:"Advanced filters"}).click();
+  const dialog = page.getByRole("dialog",{name:"Advanced event filters"});
+  await dialog.getByLabel("Exact asset name").fill("Gateway-01");
+  await dialog.getByLabel("Minimum risk").fill("50");
+  if(process.env.SCREENSHOTS)await page.screenshot({path:resolve(process.env.SCREENSHOTS,"advanced-filters.png")});
+  const [filtered] = await Promise.all([
+    page.waitForResponse(response=>response.url().includes("/api/v1/events?")&&response.url().includes("min_risk=50")),
+    dialog.getByRole("button",{name:"Apply filters"}).click(),
+  ]);
+  expect(filtered.ok()).toBeTruthy();
+  const results = await filtered.json();
+  expect(results.total).toBeGreaterThan(0);
+  expect(results.items.every((item:{asset:string;risk:number})=>item.asset==="Gateway-01"&&item.risk>=50)).toBeTruthy();
+  await nav.getByRole("link",{name:"Settings",exact:true}).click();
+  await page.getByLabel("Minimum severity").selectOption("high");
+  await page.getByRole("button",{name:"Save notification preferences"}).click();
+  await expect(page.getByText("Preferences saved")).toBeVisible();
+  await nav.getByRole("link",{name:"Reports",exact:true}).click();
+  await page.getByRole("button",{name:"Schedule report"}).click();
+  await expect(page.getByRole("button",{name:"Remove schedule"})).toBeVisible();
+  await page.getByRole("button",{name:"Remove schedule"}).click();
+  await expect(page.getByRole("button",{name:"Remove schedule"})).toHaveCount(0);
+});

@@ -75,6 +75,8 @@ All **2,688 requests** succeeded across **84 waves**, each reaching 32 requests 
 
 The worker committed **6,000 events during the test**, averaging **100 events/s**, with p95 submission-to-observed-commit latency of 1.2583 seconds. Ten-second commit counts ranged from 900 to 1,100. The dashboard and PostgreSQL both reached 1,006,000 events. [Workload and measurement details](PERFORMANCE.md) · [Raw 32-client results](benchmarks/dashboard-mixed-32.json)
 
-## Remaining work
+## Portfolio upgrade and remaining work
 
-Actual research-corpus benchmarking, production model drift and SHAP, richer reports, licensed geography, tenant retention, notification preferences and external delivery, a hosted CI run, and production deployment remain open. External AI providers have adapters and consent gating. Live provider responses require the relevant account and explicit configuration.
+The [portfolio rerun](PERFORMANCE.md#portfolio-upgrade-verification) measured an unchanged all-time dashboard payload at 1 million rows and dashboard p95 of 0.9161 seconds during 100 events/s ingestion. The [research study](CASE_STUDY.md) preserves the named UNSW-NB15 holdout, documents measured model comparisons, and includes TreeSHAP and a versioned distribution monitor.
+
+The production preparation adds tenant-scoped scheduled reports, advanced filters, notification preferences, optional delivery and password reset, evidence-preserving retention, lint and unit-test gates, and a public synthetic-demo configuration. Real GeoIP data, externally delivered mail and webhooks, live external AI, Power BI Desktop and a publicly hosted workflow require the corresponding environment or credentials. The research model remains outside runtime ingestion. See [deployment and operations](DEPLOYMENT.md) and [build status](../BUILD_STATUS.md).

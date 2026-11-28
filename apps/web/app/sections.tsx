@@ -90,8 +90,39 @@ function Settings({user}: {user:User}) {
     <Panel title="Appearance"><div className="padded"><label className="field-inline">Theme <select value={preference.data?.theme??"dark"} onChange={e=>{
       const theme=e.target.value;void post("/preferences",{theme},"PATCH").then(()=>{document.documentElement.dataset.theme=theme;return preference.refetch();}).catch(setError);
     }}><option value="dark">Dark</option><option value="light">Light</option></select></label><ErrorText error={preference.error||error}/></div></Panel>
-    {user.role==="admin"&&<Collection config={members} user={user}/>}
+    {!user.public_demo&&<NotificationSettings/>}
+    {user.role==="admin"&&!user.public_demo&&<Collection config={members} user={user}/>}
   </>;
+}
+type NotificationPreference={in_app:boolean;email:boolean;minimum_severity:string;email_available:boolean};
+function NotificationSettings() {
+  const q=useData<NotificationPreference>("/notification-preferences");
+  const [error,setError]=useState<unknown>(null);
+  const [saved,setSaved]=useState(false);
+  const [busy,setBusy]=useState(false);
+  return <Panel title="Notification preferences" subtitle="Choose how you receive new notifications in this workspace.">
+    {q.isPending&&<Loading/>}
+    {q.data&&<form className="form padded form-row" onSubmit={async event=>{
+      event.preventDefault();
+      const form=new FormData(event.currentTarget);
+      setBusy(true);setSaved(false);setError(null);
+      try {
+        await post("/notification-preferences",{in_app:form.has("in_app"),email:form.has("email"),
+          minimum_severity:form.get("minimum_severity")},"PUT");
+        await q.refetch();
+        setSaved(true);
+      } catch (failure) {setError(failure);} finally {setBusy(false);}
+    }}>
+      <label>Minimum severity<select name="minimum_severity" defaultValue={q.data.minimum_severity}>
+        {["informational","low","medium","high","critical"].map(level=><option key={level} value={level}>{format(level)}</option>)}
+      </select></label>
+      <label><input type="checkbox" name="in_app" defaultChecked={q.data.in_app}/> In-app notifications</label>
+      <label><input type="checkbox" name="email" defaultChecked={q.data.email&&q.data.email_available} disabled={!q.data.email_available}/> Email notifications</label>
+      <button className="button primary" disabled={busy}>Save notification preferences</button>
+      {saved&&<span role="status">Preferences saved</span>}
+    </form>}
+    <ErrorText error={q.error||error}/>
+  </Panel>;
 }
 function Health({connection}: {connection:boolean}) {
   const q=useData<{status:string;database:string;stream:string;updated:string;jobs:Row[]}>("/system/status",5000);
@@ -99,7 +130,33 @@ function Health({connection}: {connection:boolean}) {
     <StatGrid items={[{label:"API",value:q.data.status},{label:"Database",value:q.data.database},{label:"Processing queue",value:q.data.stream},{label:"Event stream",value:connection?"Connected":"Polling"}]}/>
     <Panel title="Recent processing jobs" subtitle={"Last checked "+date(q.data.updated)+" UTC"}><DataTable rows={q.data.jobs} columns={[{key:"created",label:"Started",kind:"date"},{key:"submitted",label:"Submitted"},{key:"accepted",label:"Stored"},{key:"rejected",label:"Rejected"},{key:"duplicates",label:"Duplicate"},{key:"errors",label:"Errors"},{key:"id",label:"Job ID",kind:"mono"}]}/></Panel></>}</>;
 }
-function Reports() {
+function ReportSchedules() {
+  const q=useData<Row[]>("/report-schedules");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState<unknown>(null);
+  return <Panel title="Scheduled reports" subtitle="Daily or weekly reports appear in the library after generation.">
+    <form className="form padded form-row" onSubmit={async event=>{
+      event.preventDefault();
+      const form=new FormData(event.currentTarget);
+      setBusy(true);setError(null);
+      try {
+        await post("/report-schedules",{kind:form.get("kind"),format:form.get("format"),interval_hours:Number(form.get("interval_hours"))});
+        await q.refetch();
+      } catch (failure) {setError(failure);} finally {setBusy(false);}
+    }}>
+      <label>Report type<select name="kind"><option value="security">Security summary</option><option value="quality">Data quality</option><option value="assets">Asset inventory</option><option value="models">Model performance</option></select></label>
+      <label>Frequency<select name="interval_hours"><option value="24">Daily</option><option value="168">Weekly</option></select></label>
+      <label>Format<select name="format"><option value="pdf">PDF</option><option value="csv">CSV</option><option value="xlsx">Excel</option><option value="json">JSON</option></select></label>
+      <button className="button primary" disabled={busy}>Schedule report</button>
+    </form>
+    <ErrorText error={q.error||error}/>
+    {Boolean(q.data?.length)&&<div className="report-list">{q.data?.map(item=><div key={item.id}>
+      <span><strong>{format(item.kind)} · {item.interval_hours===24?"daily":"weekly"}</strong><small>Next run {date(item.run_at)} UTC</small></span>
+      <button className="button" onClick={()=>void post("/report-schedules/"+item.id,undefined,"DELETE").then(()=>q.refetch()).catch(setError)}>Remove schedule</button>
+    </div>)}</div>}
+  </Panel>;
+}
+function Reports({user}: {user:User}) {
   const q=useData<Row[]>("/reports");
   const incidents=useData<Row[]>("/incidents");
   const [kind,setKind]=useState("security");
@@ -114,6 +171,7 @@ function Reports() {
       <label>Period<select name="hours"><option value="24">Daily</option><option value="168">Weekly</option><option value="720">Monthly</option><option value="0">All activity</option></select></label>
       <label>Format<select name="format"><option value="pdf">PDF</option><option value="csv">CSV</option><option value="xlsx">Excel</option><option value="json">JSON</option></select></label><button className="button primary" disabled={busy}>{busy?"Generating…":"Generate report"}</button></form><ErrorText error={error||q.error}/></Panel>
     <Panel title="Report library">{q.isPending?<Loading/>:q.data?.length?<div className="report-list">{q.data.map(item=><div key={item.id}><span><strong>{format(item.kind)} report</strong><small>{date(item.created)} UTC · {String(item.format).toUpperCase()}</small></span><a className="button" href={"/api/v1/reports/"+item.id+"/download"}><Download size={15}/> Download</a></div>)}</div>:<Empty text="Generate a report to see it here."/>}</Panel>
+    {user.role==="admin"&&!user.public_demo&&<ReportSchedules/>}
   </>;
 }
 const questions=[["summary","Summarize security activity"],["critical","How many critical alerts were detected?"],["assets","Which assets were flagged most often?"],["rules","Which rules generated the most findings?"],["quality","How healthy is our ingestion?"],["incident","Summarize an incident"]];
@@ -149,7 +207,7 @@ export function Section({id,user,connection}: {id:string;user:User;connection:bo
     case "analytics":return <Analytics/>;
     case "quality":return <Quality/>;
     case "models":return <Laboratory/>;
-    case "reports":return <Reports/>;
+    case "reports":return <Reports user={user}/>;
     case "analyst":return <Analyst/>;
     case "sources":return <Sources user={user}/>;
     case "system-health":return <Health connection={connection}/>;

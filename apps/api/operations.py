@@ -1,16 +1,15 @@
 import ipaddress
-import os
 import re
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, UploadFile
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from . import analytics, db, pipeline, security
-from .main import Actor, DEMO, EventFilters, create_account, owned, read_records, rows
-from .telemetry import CATEGORIES, SEVERITIES, Event, Mode, normalize, synthetic
+from .main import Actor, DEMO, EventFilters, owned, rows
+from .telemetry import CATEGORIES, SEVERITIES, Mode, normalize, synthetic
 
 router = APIRouter()
 
@@ -462,6 +461,31 @@ def model(key: str, actor: Actor):
     return values[0]
 
 
+@router.get("/models/drift")
+def model_drift(actor: Actor, mode: Mode = "live", hours: int = Query(168, ge=1, le=720)):
+    from .ml import FEATURES, features, load
+    from .model_drift import compare
+
+    loaded = load()
+    metadata = loaded["metadata"] if loaded else {}
+    version = metadata.get("version")
+    baseline = metadata.get("drift_reference")
+    result = {"version": version, "mode": mode, "hours": hours, "rows": 0, "minimum_rows": 200, "diagnostics": []}
+    if not baseline:
+        return {**result, "status": "reference_unavailable"}
+    e = db.events.c
+    with db.engine.connect() as conn:
+        observations = db.records(conn, select(*(e[name] for name in FEATURES)).where(
+            *analytics.event_scope(actor["org"], hours), e.mode == mode, e.category.in_(("network_flow", "outbound")),
+            *(e[name].is_not(None) for name in FEATURES),
+        ).order_by(e.timestamp.desc(), e.id).limit(5000))
+    result["rows"] = len(observations)
+    if len(observations) < result["minimum_rows"]:
+        return {**result, "status": "insufficient_sample"}
+    diagnostics = compare(baseline, dict(zip(FEATURES, features(observations).T)))
+    return {**result, "status": "measured", "diagnostics": diagnostics}
+
+
 @router.get("/predictions")
 def predictions(actor: Actor):
     with db.engine.connect() as conn:
@@ -529,11 +553,55 @@ def save_prefs(data: Preference, actor: Actor):
 
 @router.get("/notifications")
 def notifications(actor: Actor):
+    from .delivery import allowed_severities
     with db.engine.connect() as conn:
+        preference = notification_preference(conn, actor)
+        if not preference["in_app"]:
+            return []
         r, n = db.notification_reads.c, db.notifications.c
         stmt = select(db.notifications, (r.id.is_not(None)).label("read")).outerjoin(db.notification_reads,
                       (r.notification == n.id) & (r.org == n.org) & (r.user == actor["user"]))
-        return db.records(conn, stmt.where(n.org == actor["org"]).order_by(n.created.desc(), n.id).limit(40))
+        return db.records(conn, stmt.where(n.org == actor["org"], n.severity.in_(allowed_severities(preference["minimum_severity"])))
+                          .order_by(n.created.desc(), n.id).limit(40))
+
+
+class NotificationPreference(BaseModel):
+    minimum_severity: Literal["informational", "low", "medium", "high", "critical"] = "informational"
+    in_app: bool = True
+    email: bool = False
+
+
+def notification_preference(conn, actor):
+    p = db.notification_preferences.c
+    row = conn.execute(select(p.minimum_severity, p.in_app, p.email).where(
+        p.org == actor["org"], p.user == actor["user"],
+    )).mappings().first()
+    return dict(row) if row else NotificationPreference().model_dump()
+
+
+@router.get("/notification-preferences")
+def notification_settings(actor: Actor):
+    from .delivery import smtp_configured
+    with db.engine.connect() as conn:
+        settings = notification_preference(conn, actor)
+    return {**settings, "email_available": not security.PUBLIC_DEMO and smtp_configured()}
+
+
+@router.put("/notification-preferences")
+def save_notification_settings(data: NotificationPreference, actor: Actor):
+    from .delivery import smtp_configured
+    if data.email and not smtp_configured():
+        raise HTTPException(422, "Email notifications are not configured")
+    p = db.notification_preferences.c
+    scope = (p.org == actor["org"], p.user == actor["user"])
+    values = {**data.model_dump(), "updated": db.now()}
+    with db.engine.begin() as conn:
+        m = db.members.c
+        conn.execute(select(m.id).where(m.org == actor["org"], m.user == actor["user"]).with_for_update())
+        existing = conn.execute(db.notification_preferences.update().where(*scope).values(**values))
+        if not existing.rowcount:
+            db.insert(conn, db.notification_preferences, org=actor["org"], user=actor["user"], **values)
+    return notification_settings(actor)
 
 
 @router.patch("/notifications/{key}")
@@ -562,10 +630,10 @@ def saved(actor: Actor):
 @router.post("/saved-searches")
 def save_search(data: SavedSearch, actor: Actor):
     with db.engine.begin() as conn:
-        key = db.insert(conn, db.saved_searches, org=actor["org"], user=actor["user"], name=data.name, filters=data.filters.model_dump())
+        key = db.insert(conn, db.saved_searches, org=actor["org"], user=actor["user"], name=data.name, filters=data.filters.model_dump(mode="json"))
         return {"id": key}
 
 
 from .reporting import attach_routes
-attach_routes(router, Actor, owned, rows, incident_detail)
+attach_routes(router, Actor, owned, incident_detail)
 

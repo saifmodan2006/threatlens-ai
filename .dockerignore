@@ -10,3 +10,5 @@
 docs
 data
 artifacts
+backups
+**/*.mmdb

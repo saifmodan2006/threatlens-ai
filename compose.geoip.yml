@@ -1,0 +1,8 @@
+services:
+  api:
+    environment:
+      GEOIP_DATABASE_PATH: /run/secrets/geoip_country
+    secrets: [geoip_country]
+secrets:
+  geoip_country:
+    file: ${GEOIP_COUNTRY_FILE:?Set GEOIP_COUNTRY_FILE to your licensed country database}

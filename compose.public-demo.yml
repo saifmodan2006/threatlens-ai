@@ -1,0 +1,65 @@
+# Use a distinct project with fresh volumes for public synthetic data.
+x-public: &public
+  APP_ENV: production
+  APP_ORIGINS: https://${PUBLIC_DEMO_DOMAIN:?Set PUBLIC_DEMO_DOMAIN}
+  PUBLIC_DEMO: "true"
+  DEMO_MODE: "true"
+  DEMO_ADMIN_EMAIL: ""
+  DEMO_ADMIN_PASSWORD: ""
+  ALLOW_REGISTRATION: "false"
+  AI_PROVIDER: none
+  AI_ALLOW_DATA_EGRESS: "false"
+  SMTP_HOST: ""
+  PASSWORD_RESET_ORIGIN: ""
+  NOTIFICATION_WEBHOOK_URL: ""
+services:
+  postgres:
+    mem_limit: 1g
+    cpus: 1.0
+    networks: [private]
+  redis:
+    mem_limit: 256m
+    cpus: 0.5
+    command: [redis-server, --appendonly, "yes", --appendfsync, always, --maxmemory, "160mb", --maxmemory-policy, noeviction]
+    networks: [private]
+  migrate:
+    environment: *public
+    networks: [private]
+  api:
+    environment: *public
+    mem_limit: 768m
+    cpus: 1.0
+    networks: [private]
+  worker:
+    environment: *public
+    mem_limit: 768m
+    cpus: 1.0
+    networks: [private]
+  replay:
+    environment: *public
+    mem_limit: 256m
+    networks: [private]
+  maintenance:
+    environment: *public
+    mem_limit: 256m
+    networks: [private]
+  web:
+    mem_limit: 512m
+    cpus: 1.0
+    networks: [private]
+  gateway:
+    environment:
+      PUBLIC_DEMO_DOMAIN: ${PUBLIC_DEMO_DOMAIN:?Set PUBLIC_DEMO_DOMAIN}
+    ports: !override ["80:80", "443:443"]
+    volumes:
+      - ./infrastructure/gateway/Caddyfile.public:/etc/caddy/Caddyfile:ro
+      - public_tls:/data
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [private, edge]
+volumes:
+  public_tls:
+networks:
+  private:
+    internal: true
+  edge:

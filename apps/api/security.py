@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -15,6 +16,7 @@ from . import db
 
 COOKIE = "threatlens_session"
 PRODUCTION = os.getenv("APP_ENV") == "production"
+PUBLIC_DEMO = os.getenv("PUBLIC_DEMO", "false").lower() == "true"
 ORIGINS = {item.rstrip("/") for item in os.getenv("APP_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080").split(",")}
 hasher = PasswordHasher()
 dummy_hash = hasher.hash(secrets.token_urlsafe(32))
@@ -52,14 +54,16 @@ def principal(token):
     ).where(s.c.id == token_hash(token), s.c.expires > db.now())
     with db.engine.connect() as conn:
         row = conn.execute(query).mappings().first()
-        return dict(row) if row else None
+    if row and PUBLIC_DEMO and (row["name"] != "Demo workspace" or not re.fullmatch(r"demo-[0-9a-f]{12}@example\.test", row["email"])):
+        return None
+    return dict(row) if row else None
 
 
 def current(request: Request):
     actor = principal(request.cookies.get(COOKIE))
     if not actor:
         raise HTTPException(401, "Sign in required")
-    rate(("api", actor["user"]), 400)
+    rate(("api", actor["user"]), 150 if PUBLIC_DEMO else 400)
     return actor
 
 
@@ -87,6 +91,7 @@ def verify(password, encoded):
 def session(conn, response: Response, user, org):
     conn.execute(db.sessions.delete().where(db.sessions.c.expires <= db.now()))
     raw = secrets.token_urlsafe(32)
-    expires = (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat(timespec="microseconds")
+    lifetime = 3600 if PUBLIC_DEMO else 43200
+    expires = (datetime.now(timezone.utc) + timedelta(seconds=lifetime)).isoformat(timespec="microseconds")
     db.insert(conn, db.sessions, id=token_hash(raw), user=user, org=org, expires=expires)
-    response.set_cookie(COOKIE, raw, max_age=43200, secure=PRODUCTION, httponly=True, samesite="lax", path="/")
+    response.set_cookie(COOKIE, raw, max_age=lifetime, secure=PRODUCTION, httponly=True, samesite="lax", path="/")

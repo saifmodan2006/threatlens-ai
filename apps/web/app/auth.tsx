@@ -21,7 +21,8 @@ function AuthForm({register = false, destination}: AuthProps) {
   const router = useRouter();
   const [working, setWorking] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const options = useData<{demo_enabled:boolean;registration_enabled:boolean}>("/auth/options");
+  const options = useData<{demo_enabled:boolean;registration_enabled:boolean;password_reset_enabled:boolean;public_demo:boolean}>("/auth/options");
+  const publicDemo = options.data?.public_demo === true;
   const registrationUnavailable = register && options.data?.registration_enabled === false;
 
   useEffect(() => {
@@ -56,8 +57,8 @@ function AuthForm({register = false, destination}: AuthProps) {
         <Link className="text-btn auth-home" href="/"><ArrowLeft size={15}/> Back to home</Link>
         <div className="auth-start"><ShieldCheck size={24}/></div>
         <h1>{register ? "Create your workspace" : "Sign in to ThreatLens AI"}</h1>
-        <p>{registrationUnavailable ? "Account creation is disabled on this deployment. Contact your workspace administrator for access." : register ? "Set up an organization for authorized security monitoring." : "Access your security operations workspace."}</p>
-        {!registrationUnavailable && <form className="form" onSubmit={event => {
+        <p>{publicDemo ? "This public demo uses synthetic data and temporary workspaces." : registrationUnavailable ? "Account creation is disabled on this deployment. Contact your workspace administrator for access." : register ? "Set up an organization for authorized security monitoring." : "Access your security operations workspace."}</p>
+        {!registrationUnavailable && !publicDemo && <form className="form" onSubmit={event => {
           event.preventDefault();
           void submit(register ? "register" : "login", Object.fromEntries(new FormData(event.currentTarget)));
         }}>
@@ -67,6 +68,7 @@ function AuthForm({register = false, destination}: AuthProps) {
           <button className="button primary full" disabled={Boolean(working)}>{working && working !== "demo" ? "Working…" : register ? "Create workspace" : "Sign in"}<ArrowRight size={17}/></button>
         </form>}
         <ErrorText error={error || options.error}/>
+        {!register && options.data?.password_reset_enabled && <Link className="text-btn" href="/reset-password">Forgot password?</Link>}
         {(register || options.data?.registration_enabled) && <Link className="text-btn" href={authPath(!register, destination)}>{register ? "Already have a workspace? Sign in" : "New to ThreatLens? Create a workspace"}</Link>}
         <div id="demo">
           {options.data?.demo_enabled && <div className="auth-demo"><button className="button full" disabled={Boolean(working)} onClick={() => void submit("demo")}><Activity size={17}/>{working === "demo" ? "Preparing demo…" : "Launch demo workspace"}<ArrowRight size={16}/></button><p>Explore with clearly labeled synthetic telemetry.</p></div>}

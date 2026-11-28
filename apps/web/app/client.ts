@@ -5,7 +5,7 @@ export type Scalar = string | number | boolean | null | undefined;
 export type RecordData = {[key: string]: unknown; id?: string};
 export type Row = RecordData & {id: string};
 export type SeriesDatum = {name: string; value: number};
-export type User = {name: string; email: string; role: "admin" | "analyst" | "viewer"; org: string; user: string; demo_enabled?: boolean};
+export type User = {name: string; email: string; role: "admin" | "analyst" | "viewer"; org: string; user: string; demo_enabled?: boolean; public_demo?: boolean};
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch("/api/v1" + path, {

@@ -66,6 +66,7 @@ events = table("security_events", column("fingerprint", String(64)), column("tim
 Index("ix_events_org_timestamp", events.c.org, events.c.timestamp)
 Index("ix_events_org_asset_category_timestamp", events.c.org, events.c.asset, events.c.category, events.c.timestamp)
 Index("ix_events_org_src_category_timestamp", events.c.org, events.c.src_ip, events.c.category, events.c.timestamp)
+Index("ix_events_org_processed_id", events.c.org, events.c.processed, events.c.id, postgresql_include=["received"])
 rules = table("detection_rules", column("name", String(100)), column("category", String(40)),
               column("field", String(24)), column("threshold", Integer), column("window", Integer),
               column("severity", String(16)), column("enabled", Boolean), column("version", Integer))
@@ -110,8 +111,20 @@ reports = table("reports", column("kind", String(24)), column("format", String(8
                 column("data", document))
 notifications = table("notifications", column("title", String(180)), column("target", String(64)),
                       column("created", String(40)), column("severity", String(16)))
+Index("ix_notifications_created", notifications.c.created)
 notification_reads = table("notification_reads", column("user", String(64)), column("notification", String(64)),
                            UniqueConstraint("user", "notification"))
+notification_preferences = table(
+    "notification_preferences", column("user", String(64)), column("minimum_severity", String(16)),
+    column("in_app", Boolean), column("email", Boolean), column("updated", String(40)), UniqueConstraint("org", "user"),
+)
+deliveries = table("notification_deliveries", column("notification", String(64)), column("destination", String(64)),
+                   column("attempts", Integer), column("next_attempt", String(40)), column("state", String(16)),
+                   UniqueConstraint("notification", "destination"))
+schedules = table("report_schedules", column("kind", String(24)), column("format", String(8)),
+                  column("interval_hours", Integer), column("run_at", String(40), index=True), column("created", String(40)))
+password_resets = Table("password_resets", md, pk(), column("user", String(64), index=True),
+                        column("expires", String(40), index=True))
 audit = table("audit_logs", column("actor", String(254)), column("action", String(100)),
               column("target", String(64)), column("created", String(40)))
 saved_searches = table("saved_searches", column("user", String(64)), column("name", String(80)), column("filters", document))

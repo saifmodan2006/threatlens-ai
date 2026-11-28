@@ -1,0 +1,15 @@
+{$PUBLIC_DEMO_DOMAIN} {
+    header Strict-Transport-Security "max-age=31536000"
+    @disabled path /docs /openapi.json /redoc
+    respond @disabled 404
+    @api path /api/* /ws/* /health /ready
+    handle @api {
+        request_body {
+            max_size 256KB
+        }
+        reverse_proxy api:8000
+    }
+    handle {
+        reverse_proxy web:3000
+    }
+}

@@ -1,5 +1,6 @@
 """Build the reproducible, defensive analytics notebook series."""
 from pathlib import Path
+from textwrap import indent
 
 import nbformat as nb
 
@@ -119,11 +120,108 @@ chart(observed.auth_failures.sort_values(ascending=False),'Authentication failur
 print('Observed nominal/spike labels for flow experiments only:',df.research_label.value_counts().to_dict())""",
  "The synthetic authentication burst is concentrated by design. In practice, confirm ownership and corroborate closely timed events before escalation. Relative severity and model margins are triage inputs.")
 ]
+research_setup = """from pathlib import Path
+import os, sys
+root = Path.cwd()
+if root.name == 'notebooks':
+    root = root.parent
+sys.path.insert(0, str(root))
+from io import BytesIO
+from IPython.display import Image, display
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from scripts.unsw_data import describe_partition, load_partition
+from scripts.train_unsw import flow_features
+import json
+source = root / 'data/raw/unsw-nb15'
+train = load_partition(source, 'train')
+results_path = root / 'data/processed/unsw-nb15/results.json'
+def results():
+    return json.loads(results_path.read_text(encoding='utf-8'))
+def chart(values, title, ylabel='Count'):
+    figure, ax = plt.subplots(figsize=(9,4))
+    values.plot(kind='bar', ax=ax, color='#129aad', title=title, ylabel=ylabel)
+    image = BytesIO()
+    figure.savefig(image, format='png', bbox_inches='tight', dpi=110)
+    display(Image(data=image.getvalue()))
+    plt.close(figure)
+"""
+research = [
+    """manifest = pd.DataFrame({name: describe_partition(load_partition(source, name), name)
+                         for name in ('train','test')}).T
+display(manifest[['original_filename','rows','columns','sha256']])
+chart(train.attack_cat.value_counts(), 'Labeled flow families in the named training file')""",
+    """quality = describe_partition(train, 'train')
+display(pd.Series({key:quality[key] for key in ('rows','columns','missing_cells','duplicate_rows_excluding_id')}))
+features = flow_features(train)
+display(pd.Series({'unique_feature_vectors':len(features.drop_duplicates()),
+                   'unknown_service':int(train.service.eq('-').sum()),
+                   'binary_label_disagreements':int((train.label.eq(0) != train.attack_cat.eq('Normal')).sum())}))""",
+    """flows = train.assign(total_bytes=train.sbytes+train.dbytes)
+display(flows.groupby('attack_cat').total_bytes.agg(['size','median','mean']))
+chart(flows.proto.value_counts().head(12), 'Most common training protocols')""",
+    """totals = train.sbytes + train.dbytes
+q1, q3 = totals.quantile([.25,.75])
+width = q3-q1
+print('Flows above the upper IQR fence:', int((totals>q3+1.5*width).sum()))
+display(train.assign(total_bytes=totals).groupby('label').total_bytes.quantile([.1,.5,.9,.99]).unstack())
+chart(train.groupby('state').label.mean().sort_values(ascending=False), 'Observed attack share by flow state', 'Attack share')""",
+    """matrix = flow_features(train)
+display(matrix.select_dtypes(include='number').describe().T)
+display(matrix[['reply_byte_share','reply_packet_share']].quantile([0,.25,.5,.75,1]))
+for forbidden in ('id','label','attack_cat'):
+    assert forbidden not in matrix""",
+    """comparison = pd.DataFrame([{**row['validation'], 'model':row['model'], 'threshold':row['threshold']}
+                           for row in results()['comparison']]).set_index('model')
+display(comparison.drop(columns='confusion'))
+chart(comparison.f1.sort_values(), 'Validation F1 at selected thresholds', 'F1')
+print('Selected using validation only:', results()['selected'])""",
+    """evaluation = results()
+print('Benign-only Isolation Forest on the original named holdout:', evaluation['anomaly'])
+top = pd.DataFrame(evaluation['drift']['diagnostics']).head(12).set_index('feature')
+chart(top.population_stability_index, 'Fit-to-holdout population shift', 'PSI')
+display(top)""",
+    """evaluation = results()
+chosen = next(row for row in evaluation['comparison'] if row['model']==evaluation['selected'])
+display(pd.DataFrame({'Full named holdout':chosen['test'], 'Novel feature vectors':chosen['novel_flow_test']}))
+display(pd.DataFrame(chosen['test']['confusion'],index=['Actual normal','Actual attack'],
+                     columns=['Predicted normal','Predicted attack']))
+chart(pd.DataFrame(evaluation['shap']['features']).head(10).set_index('feature').mean_absolute_shap,
+      'Mean absolute TreeSHAP attributions', 'Absolute raw margin contribution')""",
+    """import sqlite3
+with sqlite3.connect(':memory:') as connection:
+    train[['proto','service','label','sbytes','dbytes']].to_sql('training_flows',connection,index=False)
+    summary = pd.read_sql_query('''
+      SELECT proto, service, COUNT(*) AS flows, SUM(label) AS attack_flows,
+             ROUND(AVG(label),4) AS attack_share, SUM(sbytes+dbytes) AS total_bytes
+      FROM training_flows GROUP BY proto,service HAVING COUNT(*) >= 250
+      ORDER BY attack_flows DESC LIMIT 12
+    ''',connection)
+display(summary)
+families = pd.DataFrame(results()['flagged_by_family']).T
+display(families.assign(review_rate=families.flagged/families.rows))""",
+]
+notes = [
+    "The file names govern the split. The publisher's overview reverses the counts found in the downloaded files.",
+    "Repeated feature rows and undecoded service markers limit effective sample diversity. They are reported independently of missing cells.",
+    "The sample mixes range-generated attack activity and normal traffic. These frequencies do not estimate production prevalence.",
+    "The IQR screen is descriptive. Flow sizes are strongly skewed and flow state can be specific to the capture environment.",
+    "Use directional counts, timing and endpoint-independent rates. Exclude labels, row IDs, sequence numbers and capture context counters.",
+    "Grouping exact feature vectors keeps identical vectors out of opposite internal folds. F1 and minimum recall are validation objectives.",
+    "PSI compares distributions without labels. Treat a high value as a review cue and verify the cause before any retraining.",
+    "The novel-vector comparison measures sensitivity to the corpus's repeated observations. SHAP values explain model output, not causality.",
+    "Use minimum observation counts and subgroup recall to prioritize analyst review. Confirm findings on authorized, representative traffic.",
+]
 for i,(slug,title,question,code,assessment) in enumerate(topics,1):
     path=root/"notebooks"/f"{i:02d}_{slug}.ipynb"
     path.parent.mkdir(exist_ok=True)
     notebook=nb.v4.new_notebook(metadata={"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}})
-    notebook.cells=[nb.v4.new_markdown_cell(f"# {title}\n\n{question}\n\nDataset: controlled ThreatLens synthetic telemetry, seed 43."),
-                    nb.v4.new_code_cell(setup),nb.v4.new_code_cell(code),
-                    nb.v4.new_markdown_cell("## Interpretation and limitations\n\n"+assessment)]
+    execution = ("import os\nresearch = os.getenv('THREATLENS_RESEARCH') == '1'\n"
+                 + f"if research:\n{indent(research_setup, '    ')}\nelse:\n{indent(setup, '    ')}")
+    analysis = f"if research:\n{indent(research[i-1], '    ')}\nelse:\n{indent(code, '    ')}"
+    notebook.cells=[nb.v4.new_markdown_cell(f"# {title}\n\n{question}\n\nSet THREATLENS_RESEARCH=1 after preparing the pinned UNSW-NB15 partitions. The default uses the bundled synthetic workflow."),
+                    nb.v4.new_code_cell(execution),
+                    nb.v4.new_code_cell(analysis),
+                    nb.v4.new_markdown_cell("## Interpretation and limitations\n\nResearch mode. "+notes[i-1]+"\n\nSynthetic mode. "+assessment)]
     nb.write(notebook,path)

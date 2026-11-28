@@ -1,9 +1,6 @@
 """Convert already-authorized research flow CSVs into normalized research rows."""
 import argparse
-import hashlib
-from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import polars as pl
 
@@ -40,7 +37,7 @@ def prepare(path, family, timestamp_format=None, local_zone="UTC"):
     frame = frame.select(stamp.alias("timestamp"),byte_expr.alias("bytes"),packet_expr.alias("packets"),
                          duration.alias("duration"),label.alias("research_label"))
     # Keep null timestamps for capture-group research. Upload requires genuine UTC event time.
-    return frame.filter(pl.all_horizontal(*(pl.col(k).is_finite() & (pl.col(k) >= 0) for k in ("bytes","packets","duration")),
+    return frame.filter(pl.all_horizontal(*(pl.col(k).is_finite() & (pl.col(k) >= 0) for k in ("bytes","packets","duration"))),
                                           pl.col("research_label").is_in([0,1])).with_columns(
         pl.col("bytes").cast(pl.Int64),pl.col("packets").cast(pl.Int64),pl.lit("network_flow").alias("category"),
         pl.lit(Path(path).stem).alias("capture_group"))

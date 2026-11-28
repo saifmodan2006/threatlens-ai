@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import {useMemo, useState} from "react";
-import {Activity, ArrowUpRight, ChartNoAxesCombined, ChevronDown, Clock3, Database, Download, Gauge, Maximize2, Pause, Play, Radio, ShieldAlert, Siren} from "lucide-react";
+import {Activity, ArrowUpRight, ChartNoAxesCombined, Clock3, Database, Download, Gauge, Maximize2, Pause, Play, Radio, ShieldAlert, Siren} from "lucide-react";
 import type {EChartsOption} from "echarts";
 import {date, format, useData, type Row, type SeriesDatum} from "./client";
 import {Badge, DataTable, Empty, ErrorText, Loading, Modal, Panel, StatGrid} from "./components";
@@ -14,7 +14,7 @@ const formatSlot = (slot: string) => slot.length === 10 ? slot.slice(5) : slot.l
 const channels = [["events", "Events"], ["threats", "Flagged activity"], ["bytes", "Traffic volume"], ["auth_failures", "Authentication failures"], ["anomalies", "Anomalies"]] as const;
 const periodLabel: Record<string,string> = {"1": "last hour", "24": "last 24 hours", "168": "last 7 days", "720": "last 30 days", "0": "all time"};
 
-function change(current: number | null, previous: number | null, hours: string) {
+function change(current: number | null, previous: number | null) {
   if (!previous) return "No prior activity";
   const percent = ((Number(current) - previous) / previous * 100).toFixed(1);
   return (Number(percent) > 0 ? "+" : "") + percent + "% vs previous period";
@@ -66,8 +66,8 @@ export function Dashboard({connection}: {connection: boolean}) {
         <button className="button icon-btn" aria-label={paused ? "Resume updates" : "Pause updates"} onClick={()=>{setPaused(!paused); if(paused) void result.refetch();}}>{paused ? <Play size={15}/> : <Pause size={15}/>}</button></div></div>
     <ErrorText error={result.error}/>{result.isPending && <Loading/>}
     {m && <StatGrid items={[
-      {label:"Security events",value:m.events,icon:<Activity size={18}/>,hint: hours==="0" ? "All stored activity" : change(m.events,m.previous_events,hours),tone:"cyan"},
-      {label:"Flagged events",value:m.threats,icon:<ShieldAlert size={18}/>,hint:hours==="0" ? "All stored findings" : change(m.threats,m.previous_threats,hours),tone:"violet"},
+      {label:"Security events",value:m.events,icon:<Activity size={18}/>,hint: hours==="0" ? "All stored activity" : change(m.events,m.previous_events),tone:"cyan"},
+      {label:"Flagged events",value:m.threats,icon:<ShieldAlert size={18}/>,hint:hours==="0" ? "All stored findings" : change(m.threats,m.previous_threats),tone:"violet"},
       {label:"Critical alerts",value:m.critical_alerts,icon:<Siren size={18}/>,hint:"Linked to visible events",tone:"red"},
       {label:"Active incidents",value:m.active_incidents,icon:<Radio size={18}/>,hint:format(m.resolved_incidents)+" resolved in scope",tone:"amber"},
     ]}/>}

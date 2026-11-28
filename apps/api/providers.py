@@ -4,7 +4,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import db  # Loads dotenv before reading settings.
+from . import db  # noqa: F401 - Loads dotenv before reading settings.
 
 log = logging.getLogger("threatlens.ai")
 DEFAULTS = {"openai": "gpt-4.1-mini", "anthropic": "claude-sonnet-4-6", "gemini": "gemini-2.5-flash"}

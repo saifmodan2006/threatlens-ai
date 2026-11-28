@@ -9,8 +9,11 @@ Mean Time to Resolve (s) = AVERAGE(fact_incident[resolve_seconds])
 False Positives = CALCULATE([Total Alerts], fact_alert[status] = "false_positive")
 Closed Alerts = CALCULATE([Total Alerts], fact_alert[status] IN {"resolved", "false_positive"})
 False Positive Rate = DIVIDE([False Positives], [Closed Alerts])
+Reviewed Alert False-Positive Share = [False Positive Rate]
 Prior Week Events = CALCULATE([Total Events], DATEADD(DimDate[Date], -7, DAY))
 Week-over-Week Events % = DIVIDE([Total Events] - [Prior Week Events], [Prior Week Events])
 Accepted Records = SUM(fact_ingestion[accepted])
 Finished Records = SUM(fact_ingestion[accepted]) + SUM(fact_ingestion[duplicates]) + SUM(fact_ingestion[errors]) + SUM(fact_ingestion[rejected])
 Ingestion Quality % = DIVIDE([Accepted Records] + SUM(fact_ingestion[duplicates]), [Finished Records])
+Submitted Records = SUM(fact_ingestion[submitted])
+Pending Records = [Submitted Records] - [Finished Records]

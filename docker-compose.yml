@@ -7,6 +7,8 @@ x-api: &api
     DATABASE_URL: postgresql+psycopg://threatlens:${POSTGRES_PASSWORD:?Run the setup script}@postgres:5432/threatlens
     REDIS_URL: redis://redis:6379/0
     DEMO_MODE: ${DEMO_MODE:-true}
+    PUBLIC_DEMO: ${PUBLIC_DEMO:-false}
+    ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-}
     APP_ENV: ${APP_ENV:-development}
     APP_ORIGINS: ${APP_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
     DEMO_ADMIN_EMAIL: ${DEMO_ADMIN_EMAIL:-}
@@ -21,6 +23,17 @@ x-api: &api
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     CORRELATION_WINDOW: ${CORRELATION_WINDOW:-900}
     ML_LIVE_INFERENCE: ${ML_LIVE_INFERENCE:-false}
+    DATA_RETENTION_ENABLED: ${DATA_RETENTION_ENABLED:-false}
+    DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-30}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_FROM: ${SMTP_FROM:-}
+    SMTP_USERNAME: ${SMTP_USERNAME:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    PASSWORD_RESET_ORIGIN: ${PASSWORD_RESET_ORIGIN:-}
+    NOTIFICATION_WEBHOOK_URL: ${NOTIFICATION_WEBHOOK_URL:-}
+    NOTIFICATION_WEBHOOK_ORG: ${NOTIFICATION_WEBHOOK_ORG:-}
+    NOTIFICATION_WEBHOOK_SECRET: ${NOTIFICATION_WEBHOOK_SECRET:-}
   volumes:
     - models:/app/artifacts
 services:
@@ -79,6 +92,13 @@ services:
   replay:
     <<: *api
     command: [python, -m, apps.api.replay]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  maintenance:
+    <<: *api
+    command: [python, -m, apps.api.maintenance]
     depends_on:
       api:
         condition: service_healthy

@@ -1,0 +1,45 @@
+{
+  "duration_seconds": 60,
+  "initial_events": 1000000,
+  "final_events": 1006000,
+  "dashboard": {
+    "clients": 32,
+    "reader_min_interval_seconds": 0.25,
+    "peak_in_flight": 32,
+    "mean_in_flight": 24.175,
+    "full_concurrency_starts": 53,
+    "synchronized_waves": true,
+    "waves_started": 53,
+    "requests": 1696,
+    "successful": 1696,
+    "completed_per_second_during_load": 28.13,
+    "errors": {},
+    "events_seen_min": 1000000,
+    "events_seen_max": 1006000,
+    "p50_seconds": 0.7774,
+    "p95_seconds": 1.6773,
+    "p99_seconds": 1.9171,
+    "max_seconds": 2.0387,
+    "all_attempts_p95_seconds": 1.6773
+  },
+  "ingestion": {
+    "target_events_per_second": 100,
+    "offered_events": 6000,
+    "committed_events": 6000,
+    "committed_during_load": 6000,
+    "durable_events_per_second_with_drain": 100.0,
+    "full_ten_second_windows_commits": [
+      1000,
+      1000,
+      800,
+      1000,
+      1200,
+      1000
+    ],
+    "errors": [],
+    "p50_seconds": 1.1063,
+    "p95_seconds": 2.7291,
+    "p99_seconds": 3.3039
+  },
+  "finished_utc": "2026-11-28T14:28:24.493857+00:00"
+}
