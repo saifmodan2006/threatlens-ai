@@ -1,0 +1,5 @@
+[
+  {"timestamp":"2025-01-02T08:14:00Z","src_ip":"192.0.2.14","dst_ip":"198.51.100.11","asset":"Identity-01","protocol":"tcp","category":"auth_failure","account":"demo-service","original_id":"sample-auth-1"},
+  {"timestamp":"2025-01-02T08:14:05Z","src_ip":"192.0.2.20","dst_ip":"198.51.100.10","asset":"Gateway-01","protocol":"tcp","category":"network_flow","bytes":72000,"packets":92,"duration":1.82,"original_id":"sample-flow-1"},
+  {"timestamp":"2025-01-02T08:15:00Z","src_ip":"192.0.2.24","dst_ip":"198.51.100.10","asset":"Gateway-01","protocol":"tcp","category":"suricata_alert","original_id":"sample-sensor-1"}
+]

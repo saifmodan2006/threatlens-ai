@@ -1,0 +1,12 @@
+.git
+.agents
+.venv
+.env
+**/node_modules
+**/.next
+**/__pycache__
+*.db
+*.log
+docs
+data
+artifacts

@@ -1,0 +1,17 @@
+{
+  "events": 6600,
+  "requests": 6,
+  "request_seconds": [
+    0.0943,
+    0.0794,
+    0.0757,
+    0.0758,
+    0.0784,
+    0.0805
+  ],
+  "p50_seconds": 0.0789,
+  "p95_seconds": 0.0908,
+  "max_seconds": 0.0943,
+  "response_sha256_excluding_updated": "d67ce37f7d5d6d68288da8704551dc01d9802cf8e3e86036de80b425df5c4dc3",
+  "finished_utc": "2026-11-28T13:03:17.228484+00:00"
+}

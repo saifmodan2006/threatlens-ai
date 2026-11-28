@@ -1,0 +1,26 @@
+{
+  "rows": 6600,
+  "target_rate": 110.0,
+  "batch_size": 100,
+  "max_inflight": 2,
+  "observed_inflight_peak": 2,
+  "jobs": 66,
+  "admission_retries": 0,
+  "elapsed_seconds": 59.321,
+  "durable_events_per_second": 111.26,
+  "p50_seconds": 0.206,
+  "p95_seconds": 0.27,
+  "p99_seconds": 1.147,
+  "max_seconds": 1.147,
+  "full_10_second_windows": 5,
+  "lowest_full_10_second_window_eps": 110.0,
+  "highest_full_10_second_window_eps": 110.0,
+  "database_counts": {
+    "events": 6600,
+    "alerts": 553,
+    "incidents": 208,
+    "predictions": 3903
+  },
+  "finished_utc": "2026-11-28T12:58:54.250010+00:00",
+  "overview_error": "timed out"
+}

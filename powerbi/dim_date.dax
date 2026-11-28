@@ -1,0 +1,4 @@
+DimDate =
+VAR BeginDate = MINX(ALL(fact_event), fact_event[occurred_date])
+VAR EndDate = MAXX(ALL(fact_event), fact_event[occurred_date])
+RETURN CALENDAR(COALESCE(BeginDate, TODAY()), MAX(COALESCE(EndDate, TODAY()), TODAY()))

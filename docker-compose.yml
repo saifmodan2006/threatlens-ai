@@ -1,0 +1,102 @@
+x-api: &api
+  image: threatlens-api:local
+  build:
+    context: .
+    dockerfile: infrastructure/docker/api.Dockerfile
+  environment:
+    DATABASE_URL: postgresql+psycopg://threatlens:${POSTGRES_PASSWORD:?Run the setup script}@postgres:5432/threatlens
+    REDIS_URL: redis://redis:6379/0
+    DEMO_MODE: ${DEMO_MODE:-true}
+    APP_ENV: ${APP_ENV:-development}
+    APP_ORIGINS: ${APP_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    DEMO_ADMIN_EMAIL: ${DEMO_ADMIN_EMAIL:-}
+    DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+    MODEL_ARTIFACT: /app/artifacts/network.joblib
+    AI_PROVIDER: ${AI_PROVIDER:-none}
+    AI_MODEL: ${AI_MODEL:-}
+    AI_ALLOW_DATA_EGRESS: ${AI_ALLOW_DATA_EGRESS:-false}
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    CORRELATION_WINDOW: ${CORRELATION_WINDOW:-900}
+    ML_LIVE_INFERENCE: ${ML_LIVE_INFERENCE:-false}
+  volumes:
+    - models:/app/artifacts
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: threatlens
+      POSTGRES_USER: threatlens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run the setup script}
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U threatlens -d threatlens"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: [redis-server, --appendonly, "yes", --appendfsync, always]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redis:/data
+    restart: unless-stopped
+  migrate:
+    <<: *api
+    command: [alembic, upgrade, head]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *api
+    command: [uvicorn, apps.api.main:app, --host, 0.0.0.0, --port, "8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    restart: unless-stopped
+  worker:
+    <<: *api
+    command: [python, -m, apps.api.worker]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  replay:
+    <<: *api
+    command: [python, -m, apps.api.replay]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  web:
+    build:
+      context: apps/web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+  gateway:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./infrastructure/gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [web, api]
+    restart: unless-stopped
+volumes:
+  postgres:
+  redis:
+  models:

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThreatLens normalized event input",
+  "type": "object",
+  "required": ["timestamp", "category"],
+  "properties": {
+    "timestamp": {"type": "string", "format": "date-time"},
+    "category": {"enum": ["network_flow", "auth_failure", "auth_success", "dns", "outbound", "suricata_alert"]},
+    "src_ip": {"type": ["string", "null"]},
+    "dst_ip": {"type": ["string", "null"]},
+    "src_port": {"type": ["integer", "null"], "minimum": 0, "maximum": 65535},
+    "dst_port": {"type": ["integer", "null"], "minimum": 0, "maximum": 65535},
+    "asset": {"type": "string", "maxLength": 120},
+    "protocol": {"type": "string", "maxLength": 24},
+    "bytes": {"type": ["integer", "null"], "minimum": 0},
+    "packets": {"type": ["integer", "null"], "minimum": 0},
+    "duration": {"type": ["number", "null"], "minimum": 0},
+    "account": {"type": ["string", "null"], "maxLength": 120},
+    "domain": {"type": ["string", "null"], "maxLength": 254},
+    "file_hash": {"type": ["string", "null"], "pattern": "^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$"},
+    "original_id": {"type": ["string", "null"], "maxLength": 100}
+  }
+}

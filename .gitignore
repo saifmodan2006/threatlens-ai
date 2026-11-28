@@ -1,0 +1,14 @@
+.venv/
+.agents/
+data/processed/
+.env
+*.db
+*.db-*
+*.log
+node_modules/
+.next/
+__pycache__/
+.pytest_cache/
+*.tsbuildinfo
+data/raw/
+artifacts/*.joblib
