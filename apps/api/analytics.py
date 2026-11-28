@@ -73,10 +73,19 @@ def quality(conn, org, source=None):
 
 
 def overview(conn, org, hours=24, source=None, severity=None):
-    if hours == 0 and conn.dialect.name == "postgresql":
+    if conn.dialect.name != "postgresql":
+        return overview_from_events(conn, org, hours, source, severity)
+    if hours == 0:
         from . import dashboard
         return dashboard.overview(conn, org, source, severity, quality_score(job_totals(conn, org, source)))
-    return overview_from_events(conn, org, hours, source, severity)
+    # Fresh tenants can have poor row-count estimates across the nested
+    # event/evidence/case joins. Keep the planner setting local to read queries.
+    settings = conn.begin_nested()
+    try:
+        conn.exec_driver_sql("SET LOCAL enable_nestloop = off")
+        return overview_from_events(conn, org, hours, source, severity)
+    finally:
+        settings.rollback()
 
 
 def overview_from_events(conn, org, hours=24, source=None, severity=None):

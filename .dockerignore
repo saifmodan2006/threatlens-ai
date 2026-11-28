@@ -2,8 +2,14 @@
 .agents
 .venv
 .env
+**/.env
+**/.env.*
 **/node_modules
 **/.next
+**/test-results
+**/playwright-report
+**/.ruff_cache
+**/.pytest_cache
 **/__pycache__
 *.db
 *.log

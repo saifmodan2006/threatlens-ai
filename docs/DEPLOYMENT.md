@@ -6,11 +6,13 @@ For a private production workspace, deploy the included images with private Post
 
 ## Public synthetic demonstration
 
-On an authorized host, use fresh volumes under a separate Compose project. Point the demo DNS record at the host and expose TCP 80 and 443 only. Install Docker with Compose support for `!override`. Set `PUBLIC_DEMO_DOMAIN` to the assigned DNS name and generate local credentials with `python scripts/setup.py`.
+On an authorized host, use fresh volumes under a separate Compose project. Point the demo DNS record at the host and expose TCP 80 and 443 only. Install Docker with Compose support for `!override`. Generate a separate environment file and set its `PUBLIC_DEMO_DOMAIN` to the assigned DNS name.
 
 ```sh
-docker compose -p threatlens-public -f docker-compose.yml -f compose.public-demo.yml config --quiet
-docker compose -p threatlens-public -f docker-compose.yml -f compose.public-demo.yml up --build -d --wait
+python scripts/setup.py --env-file .env.public-demo
+# Set PUBLIC_DEMO_DOMAIN in .env.public-demo before starting the stack.
+docker compose --env-file .env.public-demo -p threatlens-public -f docker-compose.yml -f compose.public-demo.yml config --quiet
+docker compose --env-file .env.public-demo -p threatlens-public -f docker-compose.yml -f compose.public-demo.yml up --build -d --wait
 ```
 
 Caddy requests and renews the certificate and redirects HTTP to HTTPS. Only the gateway joins the external network. PostgreSQL, Redis, API and processing services join an internal network and publish no host ports. The override caps container memory and CPU and puts a no-eviction memory limit on Redis. Real account creation, login, file upload, API ingestion, replay uploads and external AI or notifications are disabled in public mode. Demo workspaces can browse stored synthetic evidence, acknowledge findings and generate reports. The API enforces a one-hour secure session, a 256 KiB request limit, 150 authenticated API requests per account per minute, and global ceilings of 60 new workspaces per hour and 2,000 for the dataset's lifetime. Rotate or archive the isolated public environment deliberately when nearing its capacity.

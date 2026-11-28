@@ -143,6 +143,11 @@ test("analysts can filter events and manage workspace notifications and report s
   await page.getByRole("button",{name:"Save notification preferences"}).click();
   await expect(page.getByText("Preferences saved")).toBeVisible();
   await nav.getByRole("link",{name:"Reports",exact:true}).click();
+  const summary = await page.request.post("/api/v1/reports",{data:{}});
+  expect(summary.status()).toBe(201);
+  const {id} = await summary.json();
+  const pdf = await page.request.get(`/api/v1/reports/${id}/download`);
+  expect(pdf.headers()["content-type"]).toContain("application/pdf");
   await page.getByRole("button",{name:"Schedule report"}).click();
   await expect(page.getByRole("button",{name:"Remove schedule"})).toBeVisible();
   await page.getByRole("button",{name:"Remove schedule"}).click();

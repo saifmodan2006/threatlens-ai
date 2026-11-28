@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import tempfile
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -14,6 +15,8 @@ PUBLISHER = "https://research.unsw.edu.au/projects/unsw-nb15-dataset"
 CATALOG = "https://doi.org/10.26190/5d7ac5b1e8485"
 MIRROR = "https://huggingface.co/datasets/Mireu-Lab/UNSW-NB15"
 REVISION = "3eb02c4a0a29866b7abcb5ef77c45cf4fcc8f6b0"
+LFS_REPOSITORY = "jamshaid120/UNSW_NB15-Complete-dataset"
+LFS_REVISION = "161024104f19eea98b5c9aba0499a8fcb867ba1d"
 PARTITIONS = {
     "train": ("UNSW_NB15_training-set.csv", 82_332, "734fe6642edf758f7c94d7d9149426b49d202fe8e7bf0bef47392489c3c0a559"),
     "test": ("UNSW_NB15_testing-set.csv", 175_341, "bec7dd5ec88dc2a0ccc7a07879d338395ed7421750f675fd0339e07dfe0648fa"),
@@ -35,23 +38,35 @@ def digest(path):
 
 def acquire(directory):
     directory.mkdir(parents=True, exist_ok=True)
-    for name, (_, _, expected) in PARTITIONS.items():
+    for name, (official, _, expected) in PARTITIONS.items():
         destination = directory / f"{name}.csv"
         if destination.exists():
             if digest(destination) != expected:
                 raise ValueError(f"Existing file does not match the pinned dataset: {destination}")
             continue
-        url = f"{MIRROR}/resolve/{REVISION}/{name}.csv"
+        urls = (
+            f"https://media.githubusercontent.com/media/{LFS_REPOSITORY}/{LFS_REVISION}/{official}",
+            f"{MIRROR}/resolve/{REVISION}/{name}.csv",
+        )
         with tempfile.TemporaryDirectory(dir=directory) as temporary:
             path = Path(temporary) / destination.name
-            with urlopen(url, timeout=60) as response, path.open("wb") as output:
-                while block := response.read(1024 * 1024):
-                    output.write(block)
-                    if output.tell() > 40 * 1024 * 1024:
-                        raise ValueError("Dataset partition exceeds its expected size")
-            if digest(path) != expected:
-                raise ValueError(f"Download checksum mismatch for {name}")
-            path.replace(destination)
+            failures = []
+            for url in urls:
+                try:
+                    with urlopen(url, timeout=20) as response, path.open("wb") as output:
+                        while block := response.read(1024 * 1024):
+                            output.write(block)
+                            if output.tell() > 40 * 1024 * 1024:
+                                raise ValueError("Dataset partition exceeds its expected size")
+                    if digest(path) != expected:
+                        raise ValueError("Partition checksum mismatch")
+                except (OSError, HTTPException, ValueError) as error:
+                    failures.append(type(error).__name__)
+                    continue
+                path.replace(destination)
+                break
+            else:
+                raise RuntimeError(f"Both pinned downloads failed for {official}: {', '.join(failures)}")
 
 
 def load_partition(directory, name):
@@ -85,6 +100,7 @@ def describe_partition(data, name):
 
 def prepare(directory, output):
     manifest = {"publisher": PUBLISHER, "catalog": CATALOG, "mirror": MIRROR, "mirror_revision": REVISION,
+                "lfs_repository": LFS_REPOSITORY, "lfs_revision": LFS_REVISION,
                 "partitions": {name: describe_partition(load_partition(directory, name), name) for name in PARTITIONS}}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

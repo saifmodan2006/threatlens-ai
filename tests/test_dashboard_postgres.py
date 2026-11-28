@@ -14,7 +14,7 @@ def test_all_time_dashboard_preserves_linkage_filters_and_metrics():
         first = pipeline.source(conn, org, "First", "synthetic")
         second = pipeline.source(conn, org, "Second", "synthetic")
         foreign = pipeline.source(conn, other, "Foreign", "synthetic")
-        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        start = datetime.now(timezone.utc) - timedelta(days=10)
 
         def stamp(seconds):
             return (start + timedelta(seconds=seconds)).isoformat(timespec="microseconds")
@@ -61,6 +61,9 @@ def test_all_time_dashboard_preserves_linkage_filters_and_metrics():
 
         planner_setting = conn.exec_driver_sql("SHOW enable_nestloop").scalar_one()
         assert_parity()
+        recent = analytics.overview(conn, org, 8760)
+        assert recent["metrics"]["events"] == 3
+        assert recent["metrics"]["active_incidents"] == 1
         assert conn.exec_driver_sql("SHOW enable_nestloop").scalar_one() == planner_setting
         snapshot = analytics.overview(conn, org, 0)
         assert [record["id"] for record in snapshot["recent_alerts"]] == [b, a]
