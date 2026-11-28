@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#143442"/><path d="M24 7.5 37 13v10.7c0 7.4-5.4 13.1-13 16.8-7.6-3.7-13-9.4-13-16.8V13L24 7.5Z" fill="none" stroke="#58e3ee" stroke-width="2.4"/><circle cx="24" cy="22.5" r="6" fill="none" stroke="#58e3ee" stroke-width="2.3"/><path stroke="#58e3ee" stroke-linecap="round" stroke-width="2.3" d="m28.7 27.2 3.5 3.5"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>ThreatLens AI</title>
+  <defs>
+    <linearGradient id="tile" x1="7" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#17283C"/>
+      <stop offset="1" stop-color="#111629"/>
+    </linearGradient>
+    <linearGradient id="lens" x1="14" y1="15" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#82F4E5"/>
+      <stop offset=".52" stop-color="#53CBEF"/>
+      <stop offset="1" stop-color="#9B9BFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#tile)" stroke="#33425F" stroke-width="2"/>
+  <path fill="url(#lens)" d="M12 25 25 12h20l-7 7H28l-9 9v10l-7 7zM52 39 39 52H19l7-7h10l9-9V26l7-7z"/>
+  <path fill="#E8FAFF" d="m32 24 8 8-8 8-8-8z"/>
+</svg>
